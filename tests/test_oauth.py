@@ -6,12 +6,12 @@ import app
 
 class GetKohaOAuthTokenTests(unittest.TestCase):
     def setUp(self):
-        app._koha_oauth_token = None
-        app._koha_oauth_token_expires_at = 0.0
+        app.koha_oauth_token = None
+        app.koha_oauth_token_expires_at = 0.0
 
     def tearDown(self):
-        app._koha_oauth_token = None
-        app._koha_oauth_token_expires_at = 0.0
+        app.koha_oauth_token = None
+        app.koha_oauth_token_expires_at = 0.0
 
     def test_requests_token_with_client_credentials_and_reuses_it(self):
         response = Mock()
@@ -27,8 +27,8 @@ class GetKohaOAuthTokenTests(unittest.TestCase):
             patch.object(app.requests, "post", return_value=response) as post,
             patch.object(app.time, "monotonic", side_effect=lambda: clock[0]),
         ):
-            first_token = app.get_koha_oauth_token()
-            second_token = app.get_koha_oauth_token()
+            first_token = app.getkoha_oauth_token()
+            second_token = app.getkoha_oauth_token()
 
         self.assertEqual(first_token, "test-token")
         self.assertEqual(second_token, "test-token")
@@ -64,10 +64,10 @@ class GetKohaOAuthTokenTests(unittest.TestCase):
             patch.object(app.requests, "post", side_effect=responses) as post,
             patch.object(app.time, "monotonic", side_effect=lambda: clock[0]),
         ):
-            first_token = app.get_koha_oauth_token()
-            refresh_threshold = app._koha_oauth_token_expires_at
+            first_token = app.getkoha_oauth_token()
+            refresh_threshold = app.koha_oauth_token_expires_at
             clock[0] = refresh_threshold
-            refreshed_token = app.get_koha_oauth_token()
+            refreshed_token = app.getkoha_oauth_token()
 
         self.assertEqual(first_token, "first-test-token")
         self.assertEqual(refreshed_token, "second-test-token")

@@ -325,7 +325,7 @@ def getkoha_oauth_token() -> str:
 
     app.logger.info("Demande d'un jeton OAuth à Koha")
     if not client_id or not client_secret:
-        app.logger.warninging(
+        app.logger.warning(
             "Jeton OAuth Koha non demandé : identifiants client manquants"
         )
         raise RuntimeError(
@@ -423,7 +423,7 @@ def request_on_koha_api(biblio_id: str | None) -> list[dict[str, object]]:
         raise
 
     if response.status_code != 200:
-            app.logger.warninging(
+            app.logger.warning(
                 "Erreur : la route Koha %s a renvoyé le code %s",
                 route,
                 response.status_code,

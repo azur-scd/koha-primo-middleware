@@ -14,7 +14,7 @@ class RequestOnKohaApiResponseTests(unittest.TestCase):
         response = Mock(status_code=200, text=json.dumps(returned_items))
 
         with (
-            patch.object(app, "utilise_route_privee", ""),
+            patch.object(app, "use_private_route", ""),
             patch.object(app.requests, "request", return_value=response),
         ):
             result = app.request_on_koha_api("18614")
@@ -25,7 +25,7 @@ class RequestOnKohaApiResponseTests(unittest.TestCase):
         response = Mock(status_code=503, text="Service unavailable")
 
         with (
-            patch.object(app, "utilise_route_privee", ""),
+            patch.object(app, "use_private_route", ""),
             patch.object(app.requests, "request", return_value=response),
         ):
             result = app.request_on_koha_api("18614")
@@ -34,7 +34,7 @@ class RequestOnKohaApiResponseTests(unittest.TestCase):
 
     def test_network_error_is_logged_and_propagated(self):
         with (
-            patch.object(app, "utilise_route_privee", ""),
+            patch.object(app, "use_private_route", ""),
             patch.object(
                 app.requests,
                 "request",

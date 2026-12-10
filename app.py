@@ -43,8 +43,8 @@ utilise_route_privee = env.get("UTILISE_ROUTE_PRIVEE", "")
 client_id = os.environ.get('API_KOHA_CLIENT_ID','')
 client_secret = os.environ.get('API_KOHA_CLIENT_SECRET','')
 
-_koha_oauth_token = None
-_koha_oauth_token_expires_at = 0.0
+koha_oauth_token = None
+koha_oauth_token_expires_at = 0.0
 
 mapping_codes_types_pret = mappings.MAPPING_CODES_TYPES_PRET
 mapping_bibs = mappings.MAPPING_BIBS
@@ -225,13 +225,13 @@ def extract_koha_item(item):
         result["serial_issue_number"] =  item["serial_issue_number"]
     return result
 
-def get_koha_oauth_token():
-    global _koha_oauth_token, _koha_oauth_token_expires_at
+def getkoha_oauth_token():
+    global koha_oauth_token, koha_oauth_token_expires_at
 
     now = time.monotonic()
-    if _koha_oauth_token and now < _koha_oauth_token_expires_at:
+    if koha_oauth_token and now < koha_oauth_token_expires_at:
         app.logger.info("Jeton OAuth Koha réutilisé depuis le cache")
-        return _koha_oauth_token
+        return koha_oauth_token
 
     app.logger.info("Demande d'un jeton OAuth à Koha")
     if not client_id or not client_secret:
@@ -284,10 +284,10 @@ def get_koha_oauth_token():
         raise ValueError("La réponse OAuth de Koha ne contient pas d'expires_in valide")
 
     refresh_margin = min(30, expires_in * 0.1)
-    _koha_oauth_token = access_token
-    _koha_oauth_token_expires_at = time.monotonic() + expires_in - refresh_margin
+    koha_oauth_token = access_token
+    koha_oauth_token_expires_at = time.monotonic() + expires_in - refresh_margin
     app.logger.info("Jeton OAuth Koha obtenu, expiration dans %s secondes", expires_in)
-    return _koha_oauth_token
+    return koha_oauth_token
 
 def request_on_koha_api(biblio_id):
     if (biblio_id is None) or not (biblio_id.isnumeric ()): 
@@ -297,7 +297,7 @@ def request_on_koha_api(biblio_id):
     if utilise_route_privee == "1":
         route = "privée"
         url = f"{prod_koha_api_prive}biblios/{biblio_id}/items"
-        headers = {"Authorization": f"Bearer {get_koha_oauth_token()}"}
+        headers = {"Authorization": f"Bearer {getkoha_oauth_token()}"}
     else:
         route = "publique"
         url = f"{prod_koha_api_public}biblios/{biblio_id}/items"

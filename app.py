@@ -258,19 +258,19 @@ def extract_koha_item(item):
     # Bibliothèque
     if (item["home_library_id"] is None):
         result["home_library_id"] = "BIB INCONNUE"
-        app.logger.warn("ERREUR : Code bibliothèque vide")
+        app.logger.warning("ERREUR : Code bibliothèque vide")
     elif (item["home_library_id"] not in mapping_bibs):
         result["home_library_id"] = item["home_library_id"] 
-        app.logger.warn("ERREUR : Code bibliothèque introuvable dans le fichier de mapping : "+item["home_library_id"])
+        app.logger.warning("ERREUR : Code bibliothèque introuvable dans le fichier de mapping : "+item["home_library_id"])
     else:    
         result["home_library_id"] = mapping_bibs[item["home_library_id"]]
     # Localisation
     if (item["location"] is None):
         result["location"]  = "LOCALISATION INCONNUE"
-        app.logger.warn("ERREUR : Code localisation vide")
+        app.logger.warning("ERREUR : Code localisation vide")
     elif (item["location"] not in mapping_locs):
         result["location"] = item["location"]
-        app.logger.warn("ERREUR : Code localisation introuvable dans le fichier de mapping : "+item["location"])
+        app.logger.warning("ERREUR : Code localisation introuvable dans le fichier de mapping : "+item["location"])
     else:    
         result["location"] = mapping_locs[item["location"]]
     # Cote
@@ -279,10 +279,10 @@ def extract_koha_item(item):
     # Type de prêt
     if (item["item_type_id"] is None):
         result["loan_type"] = "TYPE DE PRET INCONNU"
-        app.logger.warn("ERREUR : Type de prêt vide")
+        app.logger.warning("ERREUR : Type de prêt vide")
     elif (item["item_type_id"] not in mapping_codes_types_pret):
         result["loan_type"] = item["item_type_id"]
-        app.logger.warn("ERREUR : Type de prêt introuvable dans le fichier de mapping : "+item["item_type_id"])
+        app.logger.warning("ERREUR : Type de prêt introuvable dans le fichier de mapping : "+item["item_type_id"])
     else:    
         result["loan_type"] = mapping_codes_types_pret[item["item_type_id"]]
     # si pério on affiche l' état de coll ; si monographie on affiche la description
@@ -316,7 +316,7 @@ def getkoha_oauth_token():
 
     app.logger.info("Demande d'un jeton OAuth à Koha")
     if not client_id or not client_secret:
-        app.logger.warning(
+        app.logger.warninging(
             "Jeton OAuth Koha non demandé : identifiants client manquants"
         )
         raise RuntimeError(
@@ -390,7 +390,7 @@ def request_on_koha_api(biblio_id):
         ValueError: Si une réponse JSON OAuth ou Koha est invalide.
     """
     if (biblio_id is None) or not (biblio_id.isnumeric ()): 
-            app.logger.warn("API Koha biblios/biblio_id/items non appellée, parametre invalide")
+            app.logger.warning("API Koha biblios/biblio_id/items non appellée, parametre invalide")
             return []
 
     if use_private_route == "1":
@@ -414,7 +414,7 @@ def request_on_koha_api(biblio_id):
         raise
 
     if response.status_code != 200:
-            app.logger.warning(
+            app.logger.warninging(
                 "Erreur : la route Koha %s a renvoyé le code %s",
                 route,
                 response.status_code,
@@ -422,7 +422,7 @@ def request_on_koha_api(biblio_id):
             return []
     data = json.loads(response.text)
     if hasattr(data, "error") :
-            app.logger.warn("Erreur : Notice pas trouvée par l'API Koha biblios/biblio_id/items")
+            app.logger.warning("Erreur : Notice pas trouvée par l'API Koha biblios/biblio_id/items")
             return []
     return [x for x in data if x["home_library_id"] != "BIBEL"]
 
@@ -467,7 +467,7 @@ class InitKohaApiPubliqueBibliosItems(Resource):
         url = f"{prod_koha_api_public}biblios/{biblio_id}/items"
         response = requests.request("GET", url).text
         data = json.loads(response)
-        app.logger.warn(response)
+        app.logger.warning(response)
         ordered_data = sorted(data, key=lambda x: bibs_order[x.get('home_library_id')])
         # Pour inverser : sorted(data, key=lambda x: bibs_order[x.get('home_library_id')], reverse=True)
         new_data = [extract_koha_item(i) for i in ordered_data]
@@ -495,7 +495,7 @@ class KohaApiPubliqueBibliosItems(Resource):
         """
         biblio_ids = request.args.get("biblio_ids")
         if (biblio_ids is None) or (biblio_ids == "" )  :
-            app.logger.warn("Erreur : pas d'arguments")
+            app.logger.warning("Erreur : pas d'arguments")
             return jsonify ({"Erreur":"pas d'arguments"})
         valid_ids_list = [id for id in biblio_ids.split(",") if id.isnumeric ()]
 # est-ce qu'on appelle pas 2 fois l'api koha?        

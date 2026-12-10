@@ -25,6 +25,17 @@ Container à déployer sur un serveur jouant le rôle de serveur mandataire entr
 
 ## Développement : Build & déploiement
 
+### Tests automatisés
+
+Depuis la racine du dépôt, avec l'environnement virtuel activé et les dépendances installées :
+
+```
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
+L'application charge sa configuration depuis `.env` ; si nécessaire, crée ce fichier à partir de `.example.env`. Les tests simulent les réponses HTTP de Koha : ils ne contactent pas Koha et ne nécessitent pas les identifiants OAuth réels.
+
 ### Container local
 
 Le dépôt contient 2 Dockerfiles : un pour builder l'image d'un container qui se lancera en https, et l'autre en http (indifférent en local)

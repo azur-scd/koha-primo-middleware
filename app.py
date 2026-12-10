@@ -13,57 +13,58 @@ import locale
 from dotenv import dotenv_values
 import sys
 import logging
+from typing import Any, Iterable, Mapping, Sequence
 import mappings # fichier de mapping propre à l'application
 import config # fichier de config propre à l'application
 
 
 # Récupère les informations dans le fichier .env (présent en local, pas dans le dépot git)
-env = dotenv_values(".env")
+env: dict[str, str | None] = dotenv_values(".env")
 
 #logging.basicConfig(filename='debug.log', level=logging.DEBUG)
 #logging.basicConfig(filename='record.log', level=logging.INFO)
 
-app = Flask(__name__)
+app: Flask = Flask(__name__)
 if __name__ != '__main__':
-   gunicorn_logger = logging.getLogger('gunicorn.error')
+   gunicorn_logger: logging.Logger = logging.getLogger('gunicorn.error')
    app.logger.handlers = gunicorn_logger.handlers
    app.logger.setLevel(gunicorn_logger.level)
 # voir https://trstringer.com/logging-flask-gunicorn-the-manageable-way/
 
-cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
+cors: CORS = CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 # Récupération des variables du fichier .env
-port = env['APP_PORT']
-host = env['APP_HOST']
-api_version = env['API_VERSION']
-api_version_dev = env['API_VERSION_DEV'] # non utilisé
-url_subpath = env['URL_SUBPATH']
-prod_koha_api_public = env["PROD_KOHA_API_PUBLIC"]
-prod_koha_api_prive = env["PROD_KOHA_API_PRIVE"]
-use_private_route = env.get("USE_PRIVATE_ROUTE", "") # si vaut 1, on utilise une route privée
+port: str | None = env['APP_PORT']
+host: str | None = env['APP_HOST']
+api_version: str | None = env['API_VERSION']
+api_version_dev: str | None = env['API_VERSION_DEV'] # non utilisé
+url_subpath: str | None = env['URL_SUBPATH']
+prod_koha_api_public: str | None = env["PROD_KOHA_API_PUBLIC"]
+prod_koha_api_prive: str | None = env["PROD_KOHA_API_PRIVE"]
+use_private_route: str | None = env.get("USE_PRIVATE_ROUTE", "") # si vaut 1, on utilise une route privée
 
 # Récupération des variables d'environnement (id et clé du compte servant à se connecter pour utiliser la route privée de l'API)
 # Si non fournis, on ne pourra pas utiliser la route privée, indépendamment de use_private_route
 # Si le jeton n’est pas en cache — ou s’il a expiré — et que client_id ou client_secret est vide, la fonction journalise un avertissement puis lève une RuntimeError. L’appel aux exemplaires n’est pas effectué, il n’y a pas de repli vers la route publique, et l’erreur non interceptée entraîne normalement une réponse HTTP 500.
 # Si un jeton valide est déjà en cache, il peut encore être utilisé jusqu’au renouvellement ; l’absence d’identifiants sera alors détectée au moment où le renouvellement sera nécessaire.
-client_id = os.environ.get('API_KOHA_CLIENT_ID','')
-client_secret = os.environ.get('API_KOHA_CLIENT_SECRET','')
+client_id: str = os.environ.get('API_KOHA_CLIENT_ID','')
+client_secret: str = os.environ.get('API_KOHA_CLIENT_SECRET','')
 
 # Jeton d'authentification Oauth pour utiliser une route privée
-koha_oauth_token = None
-koha_oauth_token_expires_at = 0.0
+koha_oauth_token: str | None = None
+koha_oauth_token_expires_at: float = 0.0
 
 # Récupération des mappings (type de prêts, bibliothèques, localisations)
-mapping_codes_types_pret = mappings.MAPPING_CODES_TYPES_PRET
-mapping_bibs = mappings.MAPPING_BIBS
-mapping_locs = mappings.MAPPING_LOCS
+mapping_codes_types_pret: dict[str, str] = mappings.MAPPING_CODES_TYPES_PRET
+mapping_bibs: dict[str, str] = mappings.MAPPING_BIBS
+mapping_locs: dict[str, str] = mappings.MAPPING_LOCS
 
 # Récupération de la configuration (ordre des bibliothèques à afficher, etc)
-bibs_order = config.BIBS_ORDER
-bibs_order_by_label = config.BIBS_ORDER_BY_LABEL # pas utilisé
-resanavette_bibs_true = config.RESANAVETTE_BIBS_TRUE
-resa_bibs_true = config.RESA_BIBS_TRUE
-resa_codes_pret_true = config.RESA_CODES_PRET_TRUE
+bibs_order: dict[str, int] = config.BIBS_ORDER
+bibs_order_by_label: dict[str, int] = config.BIBS_ORDER_BY_LABEL # pas utilisé
+resanavette_bibs_true: list[str] = config.RESANAVETTE_BIBS_TRUE
+resa_bibs_true: list[str] = config.RESA_BIBS_TRUE
+resa_codes_pret_true: list[str] = config.RESA_CODES_PRET_TRUE
 
 # Bascule la locale en français pour affichage correct des dates
 locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
@@ -87,7 +88,13 @@ class ReverseProxied(object):
         server: Nom d'hôte transmis par le proxy.
     """
 
-    def __init__(self, app, script_name=None, scheme=None, server=None):
+    def __init__(
+        self,
+        app: Any,
+        script_name: str | None = None,
+        scheme: str | None = None,
+        server: str | None = None,
+    ) -> None:
         """Initialise le middleware avec l'application WSGI et les paramètres proxy.
 
         Args:
@@ -96,12 +103,14 @@ class ReverseProxied(object):
             scheme: Schéma d'URL fourni par le proxy, s'il existe.
             server: Nom d'hôte fourni par le proxy, s'il existe.
         """
-        self.app = app
-        self.script_name = script_name
-        self.scheme = scheme
-        self.server = server
+        self.app: Any = app
+        self.script_name: str | None = script_name
+        self.scheme: str | None = scheme
+        self.server: str | None = server
 
-    def __call__(self, environ, start_response):
+    def __call__(
+        self, environ: dict[str, Any], start_response: Any
+    ) -> Iterable[bytes]:
         """Adapte l'environnement WSGI puis transmet la requête à l'application.
 
         Args:
@@ -126,22 +135,22 @@ class ReverseProxied(object):
         return self.app(environ, start_response)
 
 FlaskJSON(app)
-api = Api(app, title='SCD-UCA Middleware Koha-Primo', api_version='1.0', api_spec_url='/api/swagger', base_path=f'{host}:{port}')
+api: Api = Api(app, title='SCD-UCA Middleware Koha-Primo', api_version='1.0', api_spec_url='/api/swagger', base_path=f'{host}:{port}')
 app.wsgi_app = ReverseProxied(app.wsgi_app, script_name=url_subpath)
 
 @api.representation('application/json')
-def output_json(data, code):
+def output_json(data: object, code: int) -> Response:
     return json_response(data_=data, status_=code)
 
 ################ HELPERS FUNCTIONS ######################
 #########################################################
 
-def convert_to_french_date(date_string):
+def convert_to_french_date(date_string: str) -> str:
     # Convert the date string to a datetime object
     date = datetime.datetime.strptime(date_string, '%Y-%m-%d')
     return date.strftime('%d %B %Y')
 
-def resa_button_rules(items):
+def resa_button_rules(items: Sequence[Mapping[str, object]]) -> str:
     """Détermine le libellé du bouton de réservation à afficher.
 
     Args:
@@ -167,7 +176,7 @@ def resa_button_rules(items):
     else:
         return "no button"
 
-def extract_koha_item(item):
+def extract_koha_item(item: dict[str, Any]) -> dict[str, object]:
     """Transforme un exemplaire Koha en données simplifiées pour l'interface.
 
     La fonction calcule la disponibilité et traduit les codes de bibliothèque,
@@ -292,7 +301,7 @@ def extract_koha_item(item):
         result["serial_issue_number"] =  item["serial_issue_number"]
     return result
 
-def getkoha_oauth_token():
+def getkoha_oauth_token() -> str:
     """Récupère un jeton OAuth Koha ou réutilise celui du cache.
 
     Un nouveau jeton est demandé avec le flux `client_credentials` si aucun
@@ -368,7 +377,7 @@ def getkoha_oauth_token():
     app.logger.info("Jeton OAuth Koha obtenu, expiration dans %s secondes", expires_in)
     return koha_oauth_token
 
-def request_on_koha_api(biblio_id):
+def request_on_koha_api(biblio_id: str | None) -> list[dict[str, object]]:
     """Récupère les exemplaires Koha associés à une notice.
 
     La route publique ou privée est choisie selon `use_private_route`. La
@@ -426,7 +435,7 @@ def request_on_koha_api(biblio_id):
             return []
     return [x for x in data if x["home_library_id"] != "BIBEL"]
 
-def flatten(l):
+def flatten(l: list[list[dict[str, object]]]) -> list[dict[str, object]]:
     return [item for sublist in l for item in sublist]
 
 
@@ -455,7 +464,7 @@ class InitKohaApiPubliqueBibliosItems(Resource):
 
     @swagger.doc({
     })
-    def get(self, biblio_id) -> Response:
+    def get(self, biblio_id: str) -> Response:
         """Récupère et transforme les exemplaires d'une notice.
 
         Args:

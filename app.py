@@ -38,7 +38,7 @@ api_version_dev = env['API_VERSION_DEV']
 url_subpath = env['URL_SUBPATH']
 prod_koha_api_public = env["PROD_KOHA_API_PUBLIC"]
 prod_koha_api_prive = env["PROD_KOHA_API_PRIVE"]
-utilise_route_privee = env["UTILISE_ROUTE_PRIVEE"]
+utilise_route_privee = env.get("UTILISE_ROUTE_PRIVEE", "")
 
 client_id = os.environ.get('API_KOHA_CLIENT_ID','')
 client_secret = os.environ.get('API_KOHA_CLIENT_SECRET','')

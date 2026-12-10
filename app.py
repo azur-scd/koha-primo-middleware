@@ -11,10 +11,11 @@ import math
 import time
 import locale
 from dotenv import dotenv_values
-import mappings
-import config
 import sys
 import logging
+import mappings # fichier de mapping propre à l'application
+import config # fichier de config propre à l'application
+
 
 # Récupère les informations dans le fichier .env (présent en local, pas dans le dépot git)
 env = dotenv_values(".env")
@@ -31,6 +32,7 @@ if __name__ != '__main__':
 
 cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
 
+# Récupération des variables du fichier .env
 port = env['APP_PORT']
 host = env['APP_HOST']
 api_version = env['API_VERSION']
@@ -38,25 +40,32 @@ api_version_dev = env['API_VERSION_DEV'] # non utilisé
 url_subpath = env['URL_SUBPATH']
 prod_koha_api_public = env["PROD_KOHA_API_PUBLIC"]
 prod_koha_api_prive = env["PROD_KOHA_API_PRIVE"]
-use_private_route = env.get("USE_PRIVATE_ROUTE", "")
+use_private_route = env.get("USE_PRIVATE_ROUTE", "") # si vaut 1, on utilise une route privée
 
+# Récupération des variables d'environnement (id et clé du compte servant à se connecter pour utiliser la route privée de l'API)
+# Si non fournis, on ne pourra pas utiliser la route privée, indépendamment de use_private_route
+# Si le jeton n’est pas en cache — ou s’il a expiré — et que client_id ou client_secret est vide, la fonction journalise un avertissement puis lève une RuntimeError. L’appel aux exemplaires n’est pas effectué, il n’y a pas de repli vers la route publique, et l’erreur non interceptée entraîne normalement une réponse HTTP 500.
+# Si un jeton valide est déjà en cache, il peut encore être utilisé jusqu’au renouvellement ; l’absence d’identifiants sera alors détectée au moment où le renouvellement sera nécessaire.
 client_id = os.environ.get('API_KOHA_CLIENT_ID','')
 client_secret = os.environ.get('API_KOHA_CLIENT_SECRET','')
 
+# Jeton d'authentification Oauth pour utiliser une route privée
 koha_oauth_token = None
 koha_oauth_token_expires_at = 0.0
 
+# Récupération des mappings (type de prêts, bibliothèques, localisations)
 mapping_codes_types_pret = mappings.MAPPING_CODES_TYPES_PRET
 mapping_bibs = mappings.MAPPING_BIBS
 mapping_locs = mappings.MAPPING_LOCS
 
+# Récupération de la configuration (ordre des bibliothèques à afficher, etc)
 bibs_order = config.BIBS_ORDER
-bibs_order_by_label = config.BIBS_ORDER_BY_LABEL
+bibs_order_by_label = config.BIBS_ORDER_BY_LABEL # pas utilisé
 resanavette_bibs_true = config.RESANAVETTE_BIBS_TRUE
 resa_bibs_true = config.RESA_BIBS_TRUE
 resa_codes_pret_true = config.RESA_CODES_PRET_TRUE
 
-# Set the locale to French
+# Bascule la locale en français pour affichage correct des dates
 locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
 
 # FIXME Il y a sans doute moyen de faire plus simple
@@ -69,13 +78,39 @@ locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
 # Transmet à Gunicorn des variables d'environnements : SCRIPT_NAME, PATH_INFO, wsgi.url_scheme, HTTP_HOST
 # SCRIPT_NAME vaudra URL_SUBPATH défini dans le .env (ex: "/koha-primo-middleware")
 class ReverseProxied(object):
+    """Adapte l'environnement WSGI lorsque l'application est derrière un proxy.
+
+    Args:
+        app: Application WSGI enveloppée par ce middleware.
+        script_name: Préfixe de chemin utilisé pour monter l'application.
+        scheme: Schéma d'URL transmis par le proxy, par exemple `https`.
+        server: Nom d'hôte transmis par le proxy.
+    """
+
     def __init__(self, app, script_name=None, scheme=None, server=None):
+        """Initialise le middleware avec l'application WSGI et les paramètres proxy.
+
+        Args:
+            app: Application WSGI à envelopper.
+            script_name: Préfixe de chemin de l'application, s'il existe.
+            scheme: Schéma d'URL fourni par le proxy, s'il existe.
+            server: Nom d'hôte fourni par le proxy, s'il existe.
+        """
         self.app = app
         self.script_name = script_name
         self.scheme = scheme
         self.server = server
 
     def __call__(self, environ, start_response):
+        """Adapte l'environnement WSGI puis transmet la requête à l'application.
+
+        Args:
+            environ: Environnement WSGI de la requête.
+            start_response: Fonction WSGI qui démarre la réponse HTTP.
+
+        Returns:
+            L'itérable de réponse retourné par l'application WSGI enveloppée.
+        """
         if (
             script_name := environ.get('HTTP_X_SCRIPT_NAME', '')
             or self.script_name
@@ -107,6 +142,16 @@ def convert_to_french_date(date_string):
     return date.strftime('%d %B %Y')
 
 def resa_button_rules(items):
+    """Détermine le libellé du bouton de réservation à afficher.
+
+    Args:
+        items: Itérable d'exemplaires Koha contenant les champs
+            `home_library_id` et `item_type_id`.
+
+    Returns:
+        Le libellé de réservation applicable, ou `"no button"` si aucune
+        option ne s'applique.
+    """
     libraries = [x.get('home_library_id') for x in items]
     codes_pret = [x.get('item_type_id') for x in items]
     if any(x in libraries for x in resanavette_bibs_true) & any(
@@ -123,6 +168,28 @@ def resa_button_rules(items):
         return "no button"
 
 def extract_koha_item(item):
+    """Transforme un exemplaire Koha en données simplifiées pour l'interface.
+
+    La fonction calcule la disponibilité et traduit les codes de bibliothèque,
+    de localisation et de type de prêt à l'aide des mappings de l'application.
+    Elle conserve également la cote et la description de périodique lorsqu'elles
+    sont présentes.
+
+    Args:
+        item: Dictionnaire d'exemplaire Koha contenant les champs utilisés par
+            la fonction, notamment `biblio_id`, `checked_out_date`,
+            `holding_library_id`, `home_library_id`, `location`,
+            `callnumber`, `item_type_id`, `serial_issue_number` et
+            `not_for_loan_status`.
+
+    Returns:
+        Dictionnaire simplifié contenant l'identifiant bibliographique, la
+        disponibilité et les informations d'exemplaire destinées à l'interface.
+
+    Raises:
+        KeyError: Si un champ Koha requis est absent de `item`.
+        ValueError: Si une date de retour ne respecte pas le format `%Y-%m-%d`.
+    """
     # TODO vérifier le fonctionnement de checked out date
     # TODO revoir la détection des périodiques (ne plus s'appuyer sur HDL dans le code barre)
     # Exemple de réponse de la route publique de l'API Koha biblios/{biblio_id}/items (Koha 24.11)
@@ -226,6 +293,20 @@ def extract_koha_item(item):
     return result
 
 def getkoha_oauth_token():
+    """Récupère un jeton OAuth Koha ou réutilise celui du cache.
+
+    Un nouveau jeton est demandé avec le flux `client_credentials` si aucun
+    jeton valide n'est en cache. Le jeton est renouvelé avant son expiration.
+
+    Returns:
+        Le jeton d'accès OAuth.
+
+    Raises:
+        RuntimeError: Si l'identifiant ou le secret OAuth est manquant.
+        requests.RequestException: Si la requête OAuth échoue ou renvoie une
+            erreur HTTP.
+        ValueError: Si la réponse OAuth est invalide ou incomplète.
+    """
     global koha_oauth_token, koha_oauth_token_expires_at
 
     now = time.monotonic()
@@ -241,7 +322,6 @@ def getkoha_oauth_token():
         raise RuntimeError(
             "Les variables API_KOHA_CLIENT_ID et API_KOHA_CLIENT_SECRET doivent être définies"
         )
-
     try:
         oauth_url = f"{prod_koha_api_prive.rstrip('/')}/oauth/token"
         response = requests.post(
@@ -258,7 +338,6 @@ def getkoha_oauth_token():
         status_code = error.response.status_code if error.response is not None else "inconnu"
         app.logger.error("Échec de la demande de jeton OAuth Koha (HTTP %s)", status_code)
         raise
-
     try:
         token_data = response.json()
     except ValueError:
@@ -290,6 +369,26 @@ def getkoha_oauth_token():
     return koha_oauth_token
 
 def request_on_koha_api(biblio_id):
+    """Récupère les exemplaires Koha associés à une notice.
+
+    La route publique ou privée est choisie selon `use_private_route`. La
+    route privée utilise un jeton OAuth Bearer.
+
+    Args:
+        biblio_id: Identifiant numérique de la notice, fourni sous forme de
+            chaîne.
+
+    Returns:
+        Les exemplaires Koha, à l'exception de ceux dont la bibliothèque
+        d'appartenance est `BIBEL`. Renvoie une liste vide si l'identifiant
+        est invalide ou si Koha répond avec un statut autre que 200.
+
+    Raises:
+        RuntimeError: Si la route privée est activée mais que les identifiants
+            OAuth sont manquants.
+        requests.RequestException: Si une requête OAuth ou Koha échoue.
+        ValueError: Si une réponse JSON OAuth ou Koha est invalide.
+    """
     if (biblio_id is None) or not (biblio_id.isnumeric ()): 
             app.logger.warn("API Koha biblios/biblio_id/items non appellée, parametre invalide")
             return []
@@ -334,18 +433,37 @@ def flatten(l):
 ################### API CLASSES ############################
 ############################################################
 
-# The class "HelloWorld" is a resource that returns a JSON response with the message "Hello world"
-# when a GET request is made.
 class HelloWorld(Resource):
-    def get(self):
+    """Ressource Flask de vérification qui renvoie un message de bienvenue."""
+
+    def get(self) -> Response:
+        """Répond à une requête GET avec un message de bienvenue.
+
+        Returns:
+            Réponse JSON contenant le message `Hello world`.
+        """
         # Default to 200 OK
         return jsonify({'msg': 'Hello world'})
 
-# It takes a biblio_id as input, and returns a list of converted items associated with that biblio_id
 class InitKohaApiPubliqueBibliosItems(Resource):
+    """Ressource historique pour récupérer les exemplaires d'une notice.
+
+    La méthode GET interroge l'API publique Koha et transforme les exemplaires
+    pour l'interface. Cette ressource n'est actuellement pas enregistrée dans
+    l'API (remplacée par KohaApiPubliqueBibliosItems), mais on la conserve.
+    """
+
     @swagger.doc({
     })
-    def get(self, biblio_id):
+    def get(self, biblio_id) -> Response:
+        """Récupère et transforme les exemplaires d'une notice.
+
+        Args:
+            biblio_id: Identifiant de la notice Koha.
+
+        Returns:
+            Réponse JSON contenant les exemplaires transformés.
+        """
         url = f"{prod_koha_api_public}biblios/{biblio_id}/items"
         response = requests.request("GET", url).text
         data = json.loads(response)
@@ -355,11 +473,26 @@ class InitKohaApiPubliqueBibliosItems(Resource):
         new_data = [extract_koha_item(i) for i in ordered_data]
         return jsonify(new_data)
 
-# It takes a biblio_id as input, and returns a list of converted items associated with that biblio_id
 class KohaApiPubliqueBibliosItems(Resource):
+    """Ressource Flask qui agrège les exemplaires des notices demandées.
+
+    La méthode GET lit les identifiants dans le paramètre de requête
+    `biblio_ids` et renvoie les exemplaires transformés avec le libellé du
+    bouton de réservation.
+    """
+
     @swagger.doc({
     })
-    def get(self):        
+    def get(self) -> Response:
+        """Traite une requête GET pour les identifiants de notice fournis.
+
+        Les identifiants sont lus dans le paramètre de requête `biblio_ids`,
+        séparés par des virgules. Les valeurs non numériques sont ignorées.
+
+        Returns:
+            Réponse JSON contenant le bouton de réservation et les exemplaires,
+            ou un message d'erreur si le paramètre est absent ou vide.
+        """
         biblio_ids = request.args.get("biblio_ids")
         if (biblio_ids is None) or (biblio_ids == "" )  :
             app.logger.warn("Erreur : pas d'arguments")
@@ -374,11 +507,25 @@ class KohaApiPubliqueBibliosItems(Resource):
         final_data = {"resa_button": resa_button, "items": new_data}
         return jsonify(final_data)
     
-# It takes one biblio_id or a string of biblio_ids separated with comma as input, and returns a list of converted items associated with that biblio_id + the calculated value of the resarvation button to display (or not)
 class DevKohaApiPubliqueBibliosItems(Resource):
+    """Ressource de développement pour agréger les exemplaires de plusieurs notices.
+
+    La réponse contient les exemplaires transformés et le libellé du bouton de
+    réservation. Cette ressource n'est actuellement pas enregistrée dans l'API.
+    """
+
     @swagger.doc({
     })
-    def get(self):
+    def get(self) -> Response:
+        """Traite une requête GET de développement pour plusieurs notices.
+
+        Les identifiants sont lus dans le paramètre de requête `biblio_ids`,
+        séparés par des virgules.
+
+        Returns:
+            Réponse JSON contenant le bouton de réservation et les exemplaires
+            transformés.
+        """
         biblio_ids = request.args.get("biblio_ids")
         datas = flatten([request_on_koha_api(id) for id in biblio_ids.split(",") if request_on_koha_api(id)])    
         ordered_data = sorted(datas, key=lambda x: bibs_order[x.get('home_library_id')])

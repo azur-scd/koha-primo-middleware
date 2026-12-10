@@ -8,6 +8,8 @@ import os
 import requests
 import json
 import datetime
+import math
+import time
 import locale
 from dotenv import dotenv_values
 import mappings
@@ -15,12 +17,10 @@ import config
 import sys
 import logging
 
-
 env = dotenv_values(".env")
 
 #logging.basicConfig(filename='debug.log', level=logging.DEBUG)
 #logging.basicConfig(filename='record.log', level=logging.INFO)
-
 
 app = Flask(__name__)
 if __name__ != '__main__':
@@ -28,7 +28,6 @@ if __name__ != '__main__':
    app.logger.handlers = gunicorn_logger.handlers
    app.logger.setLevel(gunicorn_logger.level)
 # voir https://trstringer.com/logging-flask-gunicorn-the-manageable-way/
-
 
 cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
 
@@ -38,11 +37,14 @@ api_version = env['API_VERSION']
 api_version_dev = env['API_VERSION_DEV']
 url_subpath = env['URL_SUBPATH']
 prod_koha_api_public = env["PROD_KOHA_API_PUBLIC"]
-prod_koha_api_auth = env["PROD_KOHA_API_AUTH"]
 prod_koha_api_prive = env["PROD_KOHA_API_PRIVE"]
+utilise_route_privee = env["UTILISE_ROUTE_PRIVEE"]
 
-os.environ.get('API_KOHA_CLIENT_ID','')
-os.environ.get('API_KOHA_CLIENT_SECRET','')
+client_id = os.environ.get('API_KOHA_CLIENT_ID','')
+client_secret = os.environ.get('API_KOHA_CLIENT_SECRET','')
+
+_koha_oauth_token = None
+_koha_oauth_token_expires_at = 0.0
 
 mapping_codes_types_pret = mappings.MAPPING_CODES_TYPES_PRET
 mapping_bibs = mappings.MAPPING_BIBS
@@ -222,15 +224,102 @@ def extract_koha_item(item):
     elif item["serial_issue_number"] is not None:
         result["serial_issue_number"] =  item["serial_issue_number"]
     return result
+
+def get_koha_oauth_token():
+    global _koha_oauth_token, _koha_oauth_token_expires_at
+
+    now = time.monotonic()
+    if _koha_oauth_token and now < _koha_oauth_token_expires_at:
+        app.logger.info("Jeton OAuth Koha réutilisé depuis le cache")
+        return _koha_oauth_token
+
+    app.logger.info("Demande d'un jeton OAuth à Koha")
+    if not client_id or not client_secret:
+        app.logger.warning(
+            "Jeton OAuth Koha non demandé : identifiants client manquants"
+        )
+        raise RuntimeError(
+            "Les variables API_KOHA_CLIENT_ID et API_KOHA_CLIENT_SECRET doivent être définies"
+        )
+
+    try:
+        oauth_url = f"{prod_koha_api_prive.rstrip('/')}/oauth/token"
+        response = requests.post(
+            oauth_url,
+            data={
+                'grant_type': 'client_credentials',
+                'client_id': client_id,
+                'client_secret': client_secret,
+            },
+            timeout=10,
+        )
+        response.raise_for_status()
+    except requests.RequestException as error:
+        status_code = error.response.status_code if error.response is not None else "inconnu"
+        app.logger.error("Échec de la demande de jeton OAuth Koha (HTTP %s)", status_code)
+        raise
+
+    try:
+        token_data = response.json()
+    except ValueError:
+        app.logger.error("Réponse OAuth Koha invalide : JSON illisible")
+        raise
+
+    if not isinstance(token_data, dict):
+        app.logger.error("Réponse OAuth Koha invalide : objet JSON attendu")
+        raise ValueError("La réponse OAuth de Koha doit être un objet JSON")
+
+    access_token = token_data.get('access_token')
+    expires_in = token_data.get('expires_in')
+    if not isinstance(access_token, str) or not access_token:
+        app.logger.error("Réponse OAuth Koha invalide : access_token absent ou invalide")
+        raise ValueError("La réponse OAuth de Koha ne contient pas d'access_token valide")
+    if (
+        isinstance(expires_in, bool)
+        or not isinstance(expires_in, (int, float))
+        or expires_in <= 0
+        or not math.isfinite(expires_in)
+    ):
+        app.logger.error("Réponse OAuth Koha invalide : expires_in absent ou invalide")
+        raise ValueError("La réponse OAuth de Koha ne contient pas d'expires_in valide")
+
+    refresh_margin = min(30, expires_in * 0.1)
+    _koha_oauth_token = access_token
+    _koha_oauth_token_expires_at = time.monotonic() + expires_in - refresh_margin
+    app.logger.info("Jeton OAuth Koha obtenu, expiration dans %s secondes", expires_in)
+    return _koha_oauth_token
+
 def request_on_koha_api(biblio_id):
     if (biblio_id is None) or not (biblio_id.isnumeric ()): 
             app.logger.warn("API Koha biblios/biblio_id/items non appellée, parametre invalide")
             return []
-    app.logger.info("API Koha biblios/biblio_id/items appellée avec parametre {}".format (biblio_id))
-    url = f"{prod_koha_api_public}biblios/{biblio_id}/items"
-    response = requests.request("GET", url)
+
+    if utilise_route_privee == "1":
+        route = "privée"
+        url = f"{prod_koha_api_prive}biblios/{biblio_id}/items"
+        headers = {"Authorization": f"Bearer {get_koha_oauth_token()}"}
+    else:
+        route = "publique"
+        url = f"{prod_koha_api_public}biblios/{biblio_id}/items"
+        headers = {}
+
+    app.logger.info(
+        "API Koha %s biblios/biblio_id/items appelée avec paramètre %s",
+        route,
+        biblio_id,
+    )
+    try:
+        response = requests.request("GET", url, headers=headers)
+    except requests.RequestException:
+        app.logger.exception("Échec de l'appel à la route Koha %s", route)
+        raise
+
     if response.status_code != 200:
-            app.logger.warn("Erreur : l'API a renvoyé le code {}".format(response.status_code))
+            app.logger.warning(
+                "Erreur : la route Koha %s a renvoyé le code %s",
+                route,
+                response.status_code,
+            )
             return []
     data = json.loads(response.text)
     if hasattr(data, "error") :

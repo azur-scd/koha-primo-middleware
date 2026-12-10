@@ -13,6 +13,7 @@ Container à déployer sur un serveur jouant le rôle de serveur mandataire entr
 
 - APIs publiques : header Access-Control-Allow-Origin vide par défaut dans Koha
 - APIs privées : gestion d'Oauth2 et gestion du token déportée côté serveur
+- `get_koha_oauth_token()` récupère et met en cache le token OAuth, puis en demande un nouveau juste avant son expiration.
   
 ## Routing API Koha
 

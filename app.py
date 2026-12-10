@@ -4,7 +4,6 @@ from flask_restful_swagger_2 import Api, swagger, Schema
 from flask_json import FlaskJSON, json_response
 from flask_cors import CORS
 import os
-#import pandas as pd
 import requests
 import json
 import datetime
@@ -17,6 +16,7 @@ import config
 import sys
 import logging
 
+# Récupère les informations dans le fichier .env (présent en local, pas dans le dépot git)
 env = dotenv_values(".env")
 
 #logging.basicConfig(filename='debug.log', level=logging.DEBUG)
@@ -34,11 +34,11 @@ cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
 port = env['APP_PORT']
 host = env['APP_HOST']
 api_version = env['API_VERSION']
-api_version_dev = env['API_VERSION_DEV']
+api_version_dev = env['API_VERSION_DEV'] # non utilisé
 url_subpath = env['URL_SUBPATH']
 prod_koha_api_public = env["PROD_KOHA_API_PUBLIC"]
 prod_koha_api_prive = env["PROD_KOHA_API_PRIVE"]
-utilise_route_privee = env.get("UTILISE_ROUTE_PRIVEE", "")
+use_private_route = env.get("USE_PRIVATE_ROUTE", "")
 
 client_id = os.environ.get('API_KOHA_CLIENT_ID','')
 client_secret = os.environ.get('API_KOHA_CLIENT_SECRET','')
@@ -294,7 +294,7 @@ def request_on_koha_api(biblio_id):
             app.logger.warn("API Koha biblios/biblio_id/items non appellée, parametre invalide")
             return []
 
-    if utilise_route_privee == "1":
+    if use_private_route == "1":
         route = "privée"
         url = f"{prod_koha_api_prive}biblios/{biblio_id}/items"
         headers = {"Authorization": f"Bearer {getkoha_oauth_token()}"}

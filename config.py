@@ -2,6 +2,7 @@
 ##################################################################
 ## 02/03/2026 : ajout de la bibliothèque Draguignan et modification des noms des bibliothèques
 ## 12/10/2026 : réservations sans navette pour Draguignan
+## 17/12/2026 : masquage de certain exemplaires
 
 
 BIBS_ORDER = {'LASH': 1,
@@ -48,6 +49,14 @@ BIBS_ORDER_BY_LABEL = {"BU Carlone": 1,
                 "CMMC": 20,
                 "BCL": 21
                 }
+
+#### exemplaires masqués : reprise de la syspref Koha OpacHiddenItems ####
+#### filtrage nécessaire si on utilise une route privée de l'API ####
+hidden_ccode = ['PC','PCPL','PCPP','TAB','PMAT','CA','ISSUE','ISSBD']
+hidden_location = ['CM','ES']
+hidden_notforloan = [-1,-2,1]
+hidden_itemlost = [1,2,3,4,5,6,7,8]
+hidden_withdrawn = [1,2,3,4,5,6]
 
 ####### RULES FOR DISPLAYING RESERVATION BUTTON ###################
 ##################################################################

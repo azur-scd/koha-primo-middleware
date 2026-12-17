@@ -65,6 +65,11 @@ bibs_order_by_label: dict[str, int] = config.BIBS_ORDER_BY_LABEL # pas utilisé
 resanavette_bibs_true: list[str] = config.RESANAVETTE_BIBS_TRUE
 resa_bibs_true: list[str] = config.RESA_BIBS_TRUE
 resa_codes_pret_true: list[str] = config.RESA_CODES_PRET_TRUE
+hidden_ccode: list[str] = config.hidden_ccode
+hidden_location: list[str] = config.hidden_location
+hidden_notforloan: list[int] = config.hidden_notforloan
+hidden_itemlost: list[int] = config.hidden_itemlost
+hidden_withdrawn: list[int] = config.hidden_withdrawn
 
 # Bascule la locale en français pour affichage correct des dates
 locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
@@ -175,6 +180,20 @@ def resa_button_rules(items: Sequence[Mapping[str, object]]) -> str:
         return "Réservation"
     else:
         return "no button"
+
+def filter_hidden_items(items: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Écarte les exemplaires correspondant aux règles de masquage Koha."""
+    return [
+        item
+        for item in items
+        if not (
+            item.get("collection_code") in hidden_ccode
+            or item.get("location") in hidden_location
+            or item.get("not_for_loan_status") in hidden_notforloan
+            or item.get("lost_status") in hidden_itemlost
+            or item.get("withdrawn") in hidden_withdrawn
+        )
+    ]
 
 def extract_koha_item(item: dict[str, Any]) -> dict[str, object]:
     """Transforme un exemplaire Koha en données simplifiées pour l'interface.
@@ -433,7 +452,10 @@ def request_on_koha_api(biblio_id: str | None) -> list[dict[str, object]]:
     if hasattr(data, "error") :
             app.logger.warning("Erreur : Notice pas trouvée par l'API Koha biblios/biblio_id/items")
             return []
-    return [x for x in data if x["home_library_id"] != "BIBEL"]
+    items = [x for x in data if x["home_library_id"] != "BIBEL"]
+    if use_private_route == "1":
+        items = filter_hidden_items(items)
+    return items
 
 def flatten(l: list[list[dict[str, object]]]) -> list[dict[str, object]]:
     return [item for sublist in l for item in sublist]

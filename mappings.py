@@ -4,6 +4,7 @@
 ## 17/05/2025 : ajout de la localisation MAGASE
 ## 27/05/2025 : ajout des bibliothèques (GEORGEV et LIEGEARD) et localisations (JEUNESSE, LUDO, SONORE, VITRINE) de l'INSPE de Nice
 ## 27/11/2025 : ajout du type de prêt "Jeu pédagogique"
+## 17/12/2026 : ajout de la localisation TABLETH
 
 MAPPING_CODES_TYPES_PRET = {'NOR': 'Prêt normal',
                             'COU': 'Prêt court',
@@ -181,6 +182,7 @@ MAPPING_LOCS = {"A213E": "Salle A213 - Enseignement-Vulgarisation",
 "SS1P": "Sous-sol 1 - Revues",
 "SS2": "Sous-sol 2",
 "ST": "RDC",
+"TABLETH" : "Table thématique",
 "TELEC": "Thèses électroniques",
 "TH7": "Thèses (Salle de lecture)",
 "THECO": "Magasins",
